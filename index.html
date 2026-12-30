@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Mis Finanzas 2027</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef4f1;--card:#fff;--ink:#12302a;--mut:#56706a;--line:#cbdcd5;--ac:#0b6e55;--on:#fff;--bad:#b3261e;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0e1b18;--card:#162723;--ink:#e3efea;--mut:#9ab5ad;--line:#2c433d;--ac:#5fd1ad;--on:#06231b;--bad:#ff9a91}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0e1b18;--card:#162723;--ink:#e3efea;--mut:#9ab5ad;--line:#2c433d;--ac:#5fd1ad;--on:#06231b;--bad:#ff9a91}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:20px 16px}h1{margin:0;font-weight:800}h2{font-size:1.15rem;margin:28px 0 8px}
+p{color:var(--mut);margin:4px 0}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px;min-width:0}
+button{background:var(--ac);color:var(--on);border:0;font-weight:600;cursor:pointer}button:disabled{opacity:.5}
+button.x{background:none;color:var(--bad);padding:2px 6px}
+#f{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:14px}
+#tot{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));border-block:2px solid var(--ink);margin-top:12px}
+#tot div{padding:10px 0}#tot b{display:block;font-size:1.4rem;font-variant-numeric:tabular-nums}
+.sc{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}td:first-child,th:first-child{text-align:left}
+.neg{color:var(--bad);font-weight:600}td input{width:100px;text-align:right;padding:3px 6px}
+</style>
+<main id="login" hidden><h1>Mis Finanzas</h1><form id="lf" style="display:grid;gap:8px;max-width:320px">
+<input id="em" type="email" placeholder="Correo" aria-label="Correo" autocomplete="username" required>
+<input id="pw" type="password" placeholder="Contraseña" aria-label="Contraseña" autocomplete="current-password" required>
+<button>Entrar</button><p id="le"></p></form></main>
+<main id="app" hidden>
+<h1>Mis Finanzas</h1><button id="out">Salir</button><p id="st">Cargando tus datos…</p>
+<div id="f">
+<input id="fe" type="date" aria-label="Fecha">
+<select id="ti" aria-label="Tipo"><option>Gasto</option><option>Ingreso</option><option>Ahorro</option></select>
+<select id="ca" aria-label="Categoría"></select>
+<input id="mo" type="number" min="0" step="0.01" placeholder="Monto RD$" aria-label="Monto">
+<input id="de" placeholder="Descripción (opcional)" aria-label="Descripción">
+<button id="add" disabled>Guardar movimiento</button>
+</div>
+<h2>Resumen del mes <input id="me" type="month" aria-label="Mes"></h2>
+<div id="tot"></div>
+<h2>Gastos por semana y presupuesto</h2><p>Puedes cambiar el presupuesto en la tabla. Semanas de lunes a domingo.</p><div class="sc"><table id="sem"></table></div>
+<h2>Movimientos del mes</h2><div class="sc"><table id="mov"></table></div>
+<h2>Resumen del año</h2><div class="sc"><table id="an"></table></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script>
+// Pega aquí los dos datos de tu proyecto de Supabase
+const URL_SB="https://lcrfzovjfqyuxrjpgbnn.supabase.co",KEY_SB="sb_publishable_7ANCeFc8vfzEFfxb4ufD4A_sHTPY6ni";
+const C={Gasto:['Casa','Combustible','Gastos varios'],Ingreso:['Salario','Otros'],Ahorro:['Ahorro']};
+const $=i=>document.getElementById(i),n=v=>v.toLocaleString('es-DO',{minimumFractionDigits:2,maximumFractionDigits:2});
+let movs=[],bud={},sb=null,ask=null;
+const d=new Date(),hoy=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+$('fe').value=hoy;$('me').value=hoy<'2027'?'2027-01':hoy.slice(0,7);
+function cats(){$('ca').replaceChildren(...C[$('ti').value].map(c=>new Option(c)))}
+$('ti').onchange=cats;cats();
+function el(t,x,c){const e=document.createElement(t);if(x instanceof Node)e.append(x);else e.textContent=x;if(c)e.className=c;return e}
+function row(t,cells,head){const r=t.insertRow();cells.forEach(c=>{const h=el(head?'th':'td',c);if(typeof c=='string'&&c.startsWith('-'))h.className='neg';r.append(h)})}
+const sum=(a,t)=>a.filter(m=>m.tipo==t).reduce((s,m)=>s+m.monto,0);
+const week=f=>{const[y,m,x]=f.split('-').map(Number);return Math.floor((x+(new Date(y,m-1,1).getDay()+6)%7-1)/7)};
+function render(){
+const me=$('me').value,[y,m]=me.split('-').map(Number),a=movs.filter(v=>v.fecha.startsWith(me));
+const i=sum(a,'Ingreso'),g=sum(a,'Gasto'),h=sum(a,'Ahorro');
+$('tot').replaceChildren(...[['Ingresos',i],['Gastos',g],['Ahorro',h],['Balance',i-g-h]].map(([l,v])=>{const e=el('div',l);e.append(el('b','RD$ '+n(v),v<0?'neg':''));return e}));
+const W=Math.ceil(((new Date(y,m-1,1).getDay()+6)%7+new Date(y,m,0).getDate())/7),s=$('sem');
+if(!s.contains(document.activeElement)){s.replaceChildren();
+row(s,['Categoría',...Array.from({length:W},(_,k)=>'Sem. '+(k+1)),'Total','Presupuesto','Disponible'],1);
+C.Gasto.forEach(c=>{const w=Array(W).fill(0);a.filter(v=>v.tipo=='Gasto'&&v.cat==c).forEach(v=>w[week(v.fecha)]+=v.monto);
+const t=w.reduce((x,z)=>x+z,0),p=el('input','');p.type='number';p.min=0;p.value=bud[c]||0;p.setAttribute('aria-label','Presupuesto '+c);
+p.onchange=()=>{bud[c]=+p.value||0;p.blur();saveB();render()};
+row(s,[c,...w.map(n),n(t),p,n((bud[c]||0)-t)])})}
+const l=$('mov');l.replaceChildren();
+if(!a.length)row(l,['Aún no hay movimientos este mes. Guarda el primero arriba.']);
+[...a].sort((p,q)=>q.fecha.localeCompare(p.fecha)).forEach(v=>{const b=el('button',ask==v.id?'Confirmar borrado':'Borrar','x');b.onclick=()=>{if(ask!=v.id){ask=v.id;render()}else del(v.id)};
+row(l,[v.fecha.split('-').reverse().join('/'),v.cat+(v.desc?' ('+v.desc+')':''),v.tipo,n(v.monto),b])});
+const t=$('an');t.replaceChildren();row(t,['Mes '+y,'Ingresos','Gastos','Ahorro','Balance'],1);
+'Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ').forEach((x,k)=>{const b=movs.filter(v=>v.fecha.startsWith(y+'-'+String(k+1).padStart(2,'0'))),I=sum(b,'Ingreso'),G=sum(b,'Gasto'),A=sum(b,'Ahorro');row(t,[x,n(I),n(G),n(A),n(I-G-A)])});
+}
+const fail=()=>$('st').textContent='No se pudo guardar el cambio. Inténtalo de nuevo.';
+async function saveB(){const{error}=await sb.from('ajustes').upsert({categorias:C,presupuesto:bud});if(error)fail()}
+async function del(id){ask=null;const{error}=await sb.from('movimientos').delete().eq('id',id);if(error)fail();else movs=movs.filter(v=>v.id!=id);render()}
+$('add').onclick=async()=>{const v={fecha:$('fe').value,tipo:$('ti').value,cat:$('ca').value,monto:+$('mo').value,desc:$('de').value.trim()};
+if(!v.fecha||!(v.monto>0)){$('st').textContent='Escribe la fecha y un monto mayor que cero.';return}
+$('add').disabled=true;
+const{data,error}=await sb.from('movimientos').insert(v).select().single();
+if(error)fail();else{movs.push({...data,monto:+data.monto});$('mo').value=$('de').value='';$('me').value=v.fecha.slice(0,7);$('st').textContent='Movimiento guardado.'}
+$('add').disabled=false;render()};
+$('me').onchange=()=>{if($('me').value)render()};
+async function load(){
+$('login').hidden=true;$('app').hidden=false;
+const all=[];
+for(let k=0;;k+=1000){const{data,error}=await sb.from('movimientos').select('*').order('id').range(k,k+999);
+if(error){$('st').textContent='No se pudieron cargar tus datos. Recarga la página.';return}
+all.push(...data);if(data.length<1000)break}
+const{data:a,error}=await sb.from('ajustes').select('*').maybeSingle();
+if(error){$('st').textContent='No se pudieron cargar tus categorías. Recarga la página.';return}
+if(a){Object.assign(C,a.categorias);bud=a.presupuesto}
+movs=all.map(v=>({...v,monto:+v.monto}));cats();$('st').textContent='';$('add').disabled=false;render()}
+if(URL_SB.startsWith('PEGA')){$('login').hidden=false;$('le').textContent='Falta configurar Supabase en index.html.'}
+else{sb=supabase.createClient(URL_SB,KEY_SB);
+sb.auth.getSession().then(({data})=>data.session?load():$('login').hidden=false);
+$('lf').onsubmit=async e=>{e.preventDefault();const{error}=await sb.auth.signInWithPassword({email:$('em').value,password:$('pw').value});if(error)$('le').textContent='No se pudo entrar. Revisa el correo y la contraseña.';else load()};
+$('out').onclick=async()=>{await sb.auth.signOut();location.reload()}}
+</script>
